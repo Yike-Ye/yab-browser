@@ -128,6 +128,21 @@
     return { user: said || shown || kept, pass: pass };
   }
 
+  // A name box whose password is in a form of its own: the one password a
+  // person can see, after the name, is its, for a row picked from the name's
+  // list. Two in sight say nothing of which, and nothing is guessed.
+  function besideName(el) {
+    if (!el || (el.tagName || '').toLowerCase() !== 'input' || !seen(el)) return null;
+    var kind = (el.type || 'text').toLowerCase();
+    if (kind !== 'text' && kind !== 'email' && kind !== 'tel') return null;
+    var shown = boxesIn(document, 'input[type="password"]').filter(function (b) {
+      return seen(b) && !partial(b) && !b.disabled && !b.readOnly;
+    });
+    if (shown.length !== 1) return null;
+    if (!(el.compareDocumentPosition(shown[0]) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+    return { user: el, pass: shown[0] };
+  }
+
   // A box the page marked for passkey autofill (autocomplete="username
   // webauthn"), as Chrome's autofill reads the token: the rows under it
   // list the site's passkeys while a conditional get waits.
@@ -569,7 +584,7 @@
       return true;
     },
     fill: function (user, password) {
-      var both = pair();
+      var both = pair() || besideName(inside(document.activeElement));
       if (!both) {
         // The name step: the name now, the password on the next page.
         var name = lone(inside(document.activeElement));
@@ -1118,6 +1133,12 @@
       if (/^[A-Za-z0-9]{4,10}$/.test(text) && (!request.digits || text.length === request.digits)) {
         window.webkit.messageHandlers.yabForms.postMessage({ kind: 'codeAccepted', text: text });
       }
+    } else if (saidBox) {
+      // A sign-in box emptied or typed in is told at once, as a code row
+      // is: waiting for a frame, a password deleted right after Touch ID
+      // or in a covered window went unsaid, and Yab kept it as filled, so
+      // the box's list never came back.
+      caret();
     } else moved();
   }, true);
 

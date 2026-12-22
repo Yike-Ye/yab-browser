@@ -393,6 +393,68 @@ extension PasswordAutofillTests {
         }
     }
 
+    // Filled from a password manager's row, emptied by hand, and picked
+    // again: the manager's Touch ID can blur the page before the fill.
+    @Test @MainActor func aClearedPasswordFillsAgainFromAPickedRow() async throws {
+        let (web, messages) = try await Self.page(Self.signIn)
+        for blur in [false, true] {
+            let focus = try await Self.focus("pass", in: web, messages: messages)
+            let document = try #require(focus["document"] as? String)
+            let field = try #require(focus["field"] as? String)
+            #expect(await Self.inYab("window.__yabForms.prepareName('pick','\(document)','\(field)') === false", web: web))
+            if blur { _ = try await web.evaluateJavaScript("document.activeElement.blur(); true") }
+            #expect(await Self.fill(web, focus: [:], password: "secret"))
+            #expect(try await web.evaluateJavaScript("document.getElementById('pass').value") as? String == "secret")
+            _ = try await web.evaluateJavaScript("""
+            (() => { const pass = document.getElementById('pass'); pass.focus(); pass.select();
+            document.execCommand('delete'); pass.blur(); })(); true
+            """)
+            #expect(try await web.evaluateJavaScript("document.getElementById('pass').value") as? String == "")
+        }
+    }
+
+    // A name and its password in forms of their own, as some sign-ins
+    // lay them out: a row picked from the name's list fills both.
+    @Test @MainActor func aPickFromTheNameFillsAPasswordInAFormOfItsOwn() async throws {
+        let html = """
+        <form id="a"><input id="name" autocomplete="username"></form>
+        <form id="b"><input id="pass" type="password"><button>Sign in</button></form>
+        """
+        let (web, messages) = try await Self.page(html)
+        _ = try await web.evaluateJavaScript("document.getElementById('name').value = 'first@example.com'; true")
+        _ = try await Self.focus("name", in: web, messages: messages)
+        #expect(await Self.fill(web, focus: [:], password: "secret"))
+        #expect(try await web.evaluateJavaScript("document.getElementById('pass').value") as? String == "secret")
+    }
+
+    // Two passwords in sight: a name alone says nothing of which is its.
+    @Test @MainActor func aNameAloneNeverPicksBetweenTwoPasswords() async throws {
+        let html = """
+        <form><input id="name" autocomplete="username"></form>
+        <form><input id="one" type="password"></form><form><input id="two" type="password"></form>
+        """
+        let (web, messages) = try await Self.page(html)
+        _ = try await Self.focus("name", in: web, messages: messages)
+        _ = await Self.fill(web, focus: [:], password: "secret")
+        #expect(try await web.evaluateJavaScript("document.getElementById('one').value + document.getElementById('two').value") as? String == "")
+    }
+
+    // With no frames drawn (a covered window, right after Touch ID), a
+    // password deleted is still told at once, so its list comes back.
+    @Test @MainActor func anEmptiedPasswordIsToldWithoutAFrame() async throws {
+        let (web, messages) = try await Self.page(Self.signIn)
+        let focus = try await Self.focus("pass", in: web, messages: messages)
+        #expect(await Self.fill(web, focus: focus))
+        _ = try await web.evaluateJavaScript("window.requestAnimationFrame = function () { return 0 }; true", in: nil, in: Web.world)
+        messages.focus = nil
+        _ = try await web.evaluateJavaScript("""
+        (() => { const pass = document.getElementById('pass'); pass.select(); document.execCommand('delete'); })(); true
+        """)
+        for _ in 0..<40 where messages.focus == nil { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(messages.focus?["empty"] as? Bool == true)
+        #expect(messages.focus?["secret"] as? Bool == true)
+    }
+
     @Test @MainActor func unrelatedDOMChangesDoNotScanTheDocument() async throws {
         let (web, _) = try await Self.page("<main id='feed'></main>", first: """
         window.formScans = 0;
