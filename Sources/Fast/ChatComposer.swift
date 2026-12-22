@@ -432,7 +432,8 @@ struct ChatComposer: View {
             // ⇥ adds the page in front, as @ it; a lone @ typed before it
             // is that mention, not a word.
             .onKeyPress(keys: [.tab], phases: .down) { press in
-                guard !InputMethod.composing(), press.modifiers.isEmpty, let page = mentionable else { return .ignored }
+                // Not while an earlier message is edited: its send takes no tabs.
+                guard editing == nil, !InputMethod.composing(), press.modifiers.isEmpty, let page = mentionable else { return .ignored }
                 if words.hasSuffix("@") { put(String(words.dropLast())) }
                 attach.add(.tab(page.id), chat: chat, browser: browser)
                 return .handled

@@ -75,6 +75,16 @@ struct GeminiAccountsTests {
         #expect(!onboarding("https://accounts.google.com/onboarding"))
     }
 
+    // After Google's code, the CLI's own prompt is the proof its sign-in
+    // took: 1.6's agent line with /agents, or "? for shortcuts" before it.
+    @Test func theCLIsPromptAfterTheCodeIsKnown() {
+        #expect(GeminiLogin.showsPrompt("⣯  Signing in...\n⣷ yab  /agents\n"))
+        #expect(GeminiLogin.showsPrompt("Antigravity CLI 1.4.7\n old@example.com\n? for shortcuts\n"))
+        #expect(!GeminiLogin.showsPrompt("⣯  Signing in...\n"))
+        #expect(!GeminiLogin.showsPrompt("Got an error: token exchange failed\nSelect login method:\n > 1. Continue with Google\n"))
+        #expect(!GeminiLogin.showsPrompt("Run /agents/list for help"))
+    }
+
     @Test func hintPreservesTheCLIStateAndCallback() throws {
         let url = try #require(URL(string: "https://accounts.google.com/o/oauth2/auth?state=cli-state&redirect_uri=http%3A%2F%2Flocalhost%3A1234%2Fauth%2Fcallback&login_hint=old"))
         let hinted = GeminiLogin.hinted(url, email: "name+work@example.com")

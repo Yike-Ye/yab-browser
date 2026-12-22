@@ -36,6 +36,8 @@ final class GeminiLogin {
     private var quitting: NSObjectProtocol?
     private var codeSent = false
     private var readingCode = false
+    /// The CLI's prompt came after Google's code went in, and no rejection.
+    private(set) var promptAfterCode = false
     var changed: (() -> Void)?
     private(set) var codeError: String?
     var submittedCode: Bool { codeSent }
@@ -158,6 +160,13 @@ final class GeminiLogin {
         let plain = GeminiIdentity.plain(text)
         // The text was emptied when the code went in: what follows is the CLI's answer.
         if codeSent, codeError == nil, Self.rejectsCode(plain) { codeError = Self.rejectedCode }
+        // Its own screen once Google's code went in and was taken: the proof
+        // this sign-in finished, where 1.6 prints no account header. Never
+        // logged as it stands: the CLI echoes the code there.
+        if codeSent, !promptAfterCode, codeError == nil, Self.showsPrompt(plain) {
+            promptAfterCode = true
+            GeminiSignInLog.shared.append("Legacy sign-in: the CLI's prompt came after the code")
+        }
         defer { changed?() }
         // This is Yab's generated no-tools workspace, prepared above. Never
         // accept trust for a user's project or a directory printed by a page.
@@ -187,6 +196,12 @@ final class GeminiLogin {
     }
 
     private func send(_ words: String) { try? input.fileHandleForWriting.write(contentsOf: Data(words.utf8)) }
+
+    /// The CLI's own prompt: its agent and `/agents` from 1.6, "? for
+    /// shortcuts" before.
+    nonisolated static func showsPrompt(_ text: String) -> Bool {
+        text.contains("? for shortcuts") || text.range(of: #"(?m)\s/agents\s*$"#, options: .regularExpression) != nil
+    }
 
     nonisolated static func googleSelected(_ text: String) -> Bool {
         text.contains("Select login method:")

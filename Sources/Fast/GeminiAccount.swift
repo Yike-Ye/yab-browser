@@ -419,11 +419,14 @@ final class GeminiAccount: ObservableObject {
                         guard permit.valid, attempt == mine else { return }
                         // Opening a browser is not proof OAuth finished. A
                         // shared keyring may already answer /usage elsewhere.
-                        // Google's code, from this sign-in's own page, put
-                        // into this CLI and not turned down, is: Antigravity
-                        // 1.6 shows no header with the account after it, and
-                        // Connect waited for one till it gave up.
-                        let proven = signer.submittedCode && signer.codeError == nil
+                        // Google's code, from this sign-in's own page, taken
+                        // by this CLI is: its prompt came after the code, with
+                        // no rejection (GeminiLogin.promptAfterCode). Antigravity
+                        // 1.6 shows no header with the account, and Connect
+                        // waited for one till it gave up. A code only written
+                        // to it is not: /usage may answer for a login another
+                        // run made usable meanwhile.
+                        let proven = signer.submittedCode && signer.codeError == nil && signer.promptAfterCode
                         guard signer.identity != nil || proven else {
                             if closed { cancel(); return }
                             try? await Task.sleep(for: .milliseconds(250))

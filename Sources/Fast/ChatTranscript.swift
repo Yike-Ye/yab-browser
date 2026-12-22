@@ -459,7 +459,7 @@ private struct ChatTurn: View, Equatable {
         var parts = along.filter { $0.kind == .message && $0.name != ChatItem.compacted && !$0.isAside && !$0.isNote && !$0.isThought }
             .map(\.text)
         if let answer { parts.append(answer.text) } else if !fallen.isEmpty { parts.append(fallen) }
-        return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return ChatReply.whole(parts)
     }
     /// yab's line where the agent ran out of room and the other carried on.
     private var handover: ChatItem? { turn.last { $0.kind == .message && $0.name == Agents.handedOver } }
@@ -1255,13 +1255,33 @@ private struct ChatReplyButton: View {
 @MainActor enum ChatReply {
     /// Its Markdown as plain words: lines, paragraphs and list marks kept,
     /// the marks around words gone, a link as its words and its address.
+    /// A turn's messages and answer as one reply, in order, without the line
+    /// of counts the column leaves out of a reply (ChatWords.counts).
+    static func whole(_ parts: [String]) -> String {
+        parts.map { part in
+            part.components(separatedBy: "\n\n").filter { !ChatWords.counts($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        .filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    /// Code keeps every character it has, in a block or inline: only its
+    /// fences and backticks go (`__init__`, `x ** 2`).
     nonisolated static func text(_ markdown: String) -> String {
-        markdown.components(separatedBy: "\n").compactMap { line -> String? in
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { return nil }
-            return line
-                .replacingOccurrences(of: #"^\s{0,3}#{1,6}\s+"#, with: "", options: .regularExpression)
-                .replacingOccurrences(of: #"!?\[([^\]]*)\]\(([^)\s]*)[^)]*\)"#, with: "$1 ($2)", options: .regularExpression)
-                .replacingOccurrences(of: #"\*\*|__|~~|`"#, with: "", options: .regularExpression)
+        var fenced = false
+        return markdown.components(separatedBy: "\n").compactMap { line -> String? in
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                fenced.toggle()
+                return nil
+            }
+            if fenced { return line }
+            return line.components(separatedBy: "`").enumerated().map { index, piece in
+                guard index.isMultiple(of: 2) else { return piece }
+                return (index == 0 ? piece.replacingOccurrences(of: #"^\s{0,3}#{1,6}\s+"#, with: "", options: .regularExpression) : piece)
+                    .replacingOccurrences(of: #"!?\[([^\]]*)\]\(([^)\s]*)[^)]*\)"#, with: "$1 ($2)", options: .regularExpression)
+                    .replacingOccurrences(of: #"\*\*|__|~~"#, with: "", options: .regularExpression)
+            }
+            .joined()
         }
         .joined(separator: "\n")
     }
