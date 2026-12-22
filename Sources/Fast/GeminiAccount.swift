@@ -98,7 +98,11 @@ final class GeminiAccount: ObservableObject {
         guard waiting == .signingIn else { return }
         // The CLI gone without a page: a fresh one, rather than a button
         // that does nothing (#1829).
-        if codeError != nil || login == nil || login?.closed == true || login?.finished == true || login?.authorizationURL == nil { signIn(); return }
+        if codeError != nil || login == nil || login?.closed == true || login?.finished == true { signIn(); return }
+        // Still on its way to Google's page (its screen choosing Google after
+        // ACP handed it the CLI's own page): starting over here cut it off
+        // every time, back to ACP and round again. It fails by its clock.
+        guard login?.authorizationURL != nil else { return }
         if let login, !login.opened, login.authorizationURL != nil {
             login.openPage(in: Links.browser ?? BrowserWindows.shared.newWindow(), choice: choice ?? .another)
         }
@@ -415,12 +419,18 @@ final class GeminiAccount: ObservableObject {
                         guard permit.valid, attempt == mine else { return }
                         // Opening a browser is not proof OAuth finished. A
                         // shared keyring may already answer /usage elsewhere.
-                        guard let confirmed = signer.identity else {
+                        // Google's code, from this sign-in's own page, put
+                        // into this CLI and not turned down, is: Antigravity
+                        // 1.6 shows no header with the account after it, and
+                        // Connect waited for one till it gave up.
+                        let proven = signer.submittedCode && signer.codeError == nil
+                        guard signer.identity != nil || proven else {
                             if closed { cancel(); return }
                             try? await Task.sleep(for: .milliseconds(250))
                             continue
                         }
-                        identity = confirmed
+                        // Without a header, its account is read afterwards (identify).
+                        identity = signer.identity
                         waiting = nil
                         keep(signedIn: true)
                         // Never label the login with the requested address.

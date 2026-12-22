@@ -45,7 +45,9 @@ final class GeminiLogin {
     nonisolated static let browserScript = GeminiSupport.launcherScript
 
     nonisolated static func hinted(_ url: URL, email: String?) -> URL {
-        guard let email, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        // Only Google's own page takes a hint; the CLI's is its own.
+        guard let email, url.host?.lowercased() == "accounts.google.com",
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         // Keep the CLI's encoded state, scope and redirect_uri intact.
         // Rebuilding queryItems loses the distinction between %2B and +.
         var query = (parts.percentEncodedQuery ?? "").split(separator: "&").map(String.init)
@@ -102,6 +104,8 @@ final class GeminiLogin {
                     // when initialize fails, never after an OAuth/logout error.
                     self.acp = nil
                     client.stop()
+                    // Its screen gets the whole wait to show Google's page.
+                    self.openingDeadline = Date().addingTimeInterval(15)
                     if let page = self.page { try? FileManager.default.removeItem(at: page) }
                     do { try self.startLegacy(binary: binary, env: env, cwd: prepared.cwd, permit: permit) }
                     catch { self.ended = true; self.startupError = error.localizedDescription }
@@ -137,8 +141,9 @@ final class GeminiLogin {
                 }
             }
         }
-        process.terminationHandler = { [weak self] _ in Task { @MainActor in
+        process.terminationHandler = { [weak self] ended in Task { @MainActor in
             guard let self, self.process === current else { return }
+            GeminiSignInLog.shared.append("Legacy sign-in ended (\(ended.terminationStatus))")
             self.ended = true
             if self.codeSent, self.identity == nil { self.codeError = Self.rejectedCode }
             self.changed?()
@@ -164,6 +169,7 @@ final class GeminiLogin {
         // method before it invokes the browser, even in an empty profile.
         if signingIn, !choseGoogle, Self.googleSelected(plain) {
             choseGoogle = true
+            GeminiSignInLog.shared.append("Legacy sign-in: chose Google")
             send("\r")
         }
         if let who = GeminiIdentity.read(text) {
@@ -184,7 +190,9 @@ final class GeminiLogin {
 
     nonisolated static func googleSelected(_ text: String) -> Bool {
         text.contains("Select login method:")
-            && text.range(of: #"(?m)^\s*[>❯›▸●]\s*(?:1\.\s+)?Google OAuth\s*$"#, options: .regularExpression) != nil
+            // "Google OAuth" before 1.6, "Continue with Google" from it.
+            && text.range(of: #"(?m)^\s*[>❯›▸●]\s*(?:1\.\s+)?(?:Google OAuth|Continue with Google)\s*$"#,
+                          options: .regularExpression) != nil
     }
 
     /// Only a URL captured from the CLI's browser launcher opens a tab.
@@ -224,6 +232,18 @@ final class GeminiLogin {
         guard url.scheme == "https", url.user == nil, url.password == nil, let host = url.host?.lowercased() else { return false }
         return host == "accounts.google.com" || host == "antigravity.google" || host.hasSuffix(".antigravity.google")
     }
+
+    /// Antigravity 1.6's own sign-in page, which it serves on this Mac and
+    /// which goes on to Google: its launcher is handed that, not Google's
+    /// address, and it was turned away, the sign-in waiting out its limit
+    /// for a page that had come. Only this Mac's loopback, the CLI's own
+    /// port and its onboarding path; nothing else of this Mac's.
+    nonisolated static func onboarding(_ url: URL) -> Bool {
+        guard url.scheme == "http", url.user == nil, url.password == nil, url.port != nil,
+              let host = url.host?.lowercased(), host == "127.0.0.1" || host == "localhost" || host == "::1" else { return false }
+        return url.path == "/onboarding"
+    }
+
 
     /// The last OAuth link on the CLI's screen: its OSC 8 hyperlink
     /// ("Click here to authenticate") carries the whole address, where the
