@@ -265,7 +265,15 @@ final class GeminiAccount: ObservableObject {
         catch { return }
         let deadline = Date().addingTimeInterval(15)
         var seen: Date?
+        var prompted: Date?
         while Date() < deadline, permit.valid, attempt == mine {
+            // Antigravity 1.6 prints no header with the account: its prompt
+            // with none a moment later is all there is, and waiting out the
+            // whole limit kept the row turning for nothing.
+            if inspector.identity == nil, inspector.showsPrompt {
+                if prompted == nil { prompted = Date() }
+                if (prompted?.timeIntervalSinceNow ?? 0) < -1 { break }
+            }
             if inspector.identity != nil {
                 if seen == nil { seen = Date() }
                 // The plan's line comes a few frames after the email's.

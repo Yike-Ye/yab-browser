@@ -36,6 +36,9 @@ final class GeminiLogin {
     private var quitting: NSObjectProtocol?
     private var codeSent = false
     private var readingCode = false
+    /// The CLI's own prompt is on its screen now.
+    var showsPrompt: Bool { Self.showsPrompt(GeminiIdentity.plain(text)) }
+
     /// The CLI's prompt came after Google's code went in, and no rejection.
     private(set) var promptAfterCode = false
     var changed: (() -> Void)?
