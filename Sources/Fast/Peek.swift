@@ -260,7 +260,11 @@ struct Column: View {
                 CardGround(paint: SpaceWash.sited(paint, prefs: prefs, site: site), step: step).environment(browser)
             }
         } else {
-            CardGround(paint: paint).environment(browser)
+            // On a color, as the window behind it wears it (ContentView),
+            // so the card turns and tints with the window.
+            LookWorn(browser: browser) { site, step in
+                CardGround(paint: SpaceWash.sited(paint, prefs: prefs, site: site), step: step).environment(browser)
+            }
         }
     }
 }
